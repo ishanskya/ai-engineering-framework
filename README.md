@@ -14,10 +14,23 @@ Designed for **React or React Native frontends with Python backends**. Other sta
 | Develop | Codex reads the application's AGENTS.md, implements the scope and runs focused unit tests. | Unstaged changes, test results and configured formatting checks. |
 | Review | One static review can repair in-scope defects. | Git tree snapshot for the final diff. |
 | Approve | A human confirms the snapshot in a terminal. | Local commit, fast-forward and Jira handoff to QA. |
-| Verify | QA adds or repairs tests and runs the configured suites. | Only allowlisted regular test files can reach automatic delivery. |
+| Explore | Run `make explore` for assigned In Progress test tickets. | [Six-area evidence report](docs/explore.md), linked bugs and test completion. |
+| Verify | Tickets stay in QA while the tester adds or repairs tests and runs the configured suites. Passing groups move directly to Done. | Only allowlisted regular test files can reach automatic delivery. |
 | Audit | A separate security review runs on the clean base branch. | Findings and Jira backlog links, including any incomplete filing. |
 
 No Git hosting provider is required. The CLI never pushes changes or creates a pull request. Branch creation stays with the developer or tester.
+
+## Which test command should I run?
+
+| | `make qa` (also `make QA`) | [`make explore`](docs/explore.md) |
+| --- | --- | --- |
+| Use it for | Automated regression and acceptance testing of merged changes | Investigating how a user journey behaves across devices and unexpected conditions |
+| Jira scope | One assigned Story or Bug and its subtasks in QA | All assigned In Progress test tickets in the active sprint |
+| How it runs | Codex writes or repairs tests. The coordinator runs the configured test, build and integration commands. | You follow six guided checks in the terminal. Project-supplied adapters can automate individual areas. |
+| Git | Start on a clean `qa/` branch at the base tip. Passing test-only edits may merge automatically. | No special branch required. No framework commit or merge. |
+| Completion | QA → Done after successful verification. Failed checks keep the group in QA. | In Progress → Done after all six checks have evidence and confirmed failures have Jira bugs. Blocked checks leave the test open. |
+
+**What does exploration cover?** Unexpected actions and recovery, visual design and usability, accessibility, cross-device compatibility, interrupted connectivity and physical hardware. The default command asks for your observations. It cannot operate a phone, interrupt a connection or judge a screen on its own. [See the example session, evidence requirements and automation setup](docs/explore.md).
 
 ## Quick start
 
@@ -36,8 +49,8 @@ make build
 ```sh
 cd ../my-application
 mkdir -p tools/wheels
-cp ../ai-engineering-framework/dist/ai_engineering_framework-0.4.6-py3-none-any.whl tools/wheels/
-uv add --dev ./tools/wheels/ai_engineering_framework-0.4.6-py3-none-any.whl
+cp ../ai-engineering-framework/dist/ai_engineering_framework-0.4.7-py3-none-any.whl tools/wheels/
+uv add --dev ./tools/wheels/ai_engineering_framework-0.4.7-py3-none-any.whl
 uv run ai-eng init
 ```
 

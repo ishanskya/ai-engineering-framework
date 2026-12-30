@@ -42,6 +42,7 @@ class Installation(unittest.TestCase):
             "format-check",
             "check",
             "security",
+            "explore",
             "qa",
             "QA",
         ):
@@ -59,3 +60,14 @@ class Installation(unittest.TestCase):
 
         rules = {"formatters": {r".*\.py": ["ruff", "format", "--"]}}
         self.assertEqual(tomllib.loads(project.config_text(rules)), rules)
+
+    def test_upgrade_adds_explore_once_without_overwriting_local_rule(self):
+        init(self.root, "generic", False)
+        generated = self.root / ".ai-engineering/ai.mk"
+        generated.write_text("ai-qa:\n\t@echo original\n")
+        self.makefile.write_text(self.makefile.read_text() + "explore:\n\t@echo custom\n")
+        for _ in range(2):
+            init(self.root, "generic", False)
+        self.assertIn("echo custom", self.preview("explore"))
+        self.assertIn("echo original", self.preview("ai-qa"))
+        self.assertEqual(self.preview("ai-explore").count("ai-eng explore"), 1)

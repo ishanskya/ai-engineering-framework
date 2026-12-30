@@ -114,7 +114,8 @@ class Local(unittest.IsolatedAsyncioTestCase):
         w.git("switch", "-c", "qa/manual")
         rows = [issue(1, "QA", [2]), issue(2, "QA"), issue(3, "QA")]
         self.j.active = AsyncMock(return_value=(3, rows))
-        self.j.assigned.side_effect = [[], rows]
+        self.j.assigned.side_effect = [[], rows, rows]
+        self.j.group = AsyncMock(return_value=rows[:2])
 
         def agent(role, c, rows, cwd):
             Path("tests").mkdir()
@@ -131,7 +132,7 @@ class Local(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(Path("tests/test_demo.py").exists())
         self.assertEqual(
             self.j.move.await_args_list,
-            [call(["APP-1", "APP-2"], "qa", "dev"), call(["APP-1", "APP-2"], "dev", "done")],
+            [call(["APP-1", "APP-2"], "qa", "done")],
         )
         self.assertEqual(w.branch(), "qa/manual")
         self.assertEqual(w.git("branch", "--list", "qa/*"), "* qa/manual")
@@ -191,7 +192,7 @@ class Local(unittest.IsolatedAsyncioTestCase):
         w.git("switch", "-c", "qa/manual")
         rows = [issue(1, "QA", [2]), issue(2, "QA"), issue(3, "QA")]
         self.j.active = AsyncMock(return_value=(3, rows))
-        self.j.assigned.side_effect = [[], rows]
+        self.j.assigned.side_effect = [[], rows, rows]
         before = w.git("rev-parse", "HEAD")
         with (
             patch.object(w, "agent", return_value=self.result),
@@ -200,7 +201,7 @@ class Local(unittest.IsolatedAsyncioTestCase):
         ):
             await w.qa(self.j, self.c, self.state)
         self.assertEqual(w.git("rev-parse", "develop"), before)
-        self.j.move.assert_awaited_once_with(["APP-1", "APP-2"], "qa", "dev")
+        self.j.move.assert_not_called()
         self.assertTrue((self.state / "qa.json").exists())
         self.assertEqual(w.branch(), "qa/manual")
 

@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 from . import project, testing
-from .jira import children, pick, require
+from .jira import children, pick, require, status
 
 
 def git(*args, cwd=None, env=None):
@@ -532,7 +532,11 @@ async def verify_group(j, c, state, active, sprint, data, keys, name):
         data = {"keys": keys, "head": tip, "branch": name, "sprint": sprint}
         save(pending, data)
     require(branch() == name and git("rev-parse", "HEAD") == tip, "Checkout changed")
-    await j.move(keys, "qa", "dev")
+    require(
+        all(status(active[k]) == j.s["qa"] for k in keys)
+        and set(keys) <= {row["key"] for row in await j.assigned("qa")},
+        "Resume only when this group is assigned to you and in QA",
+    )
     folder = Path.cwd()
     if c.get("qa_setup"):
         checks(c["qa_setup"], folder)
@@ -550,6 +554,11 @@ async def verify_group(j, c, state, active, sprint, data, keys, name):
     checks(c["checks"], folder)
     checks([[arg.replace("{ticket}", key) for arg in cmd] for cmd in c["qa_checks"]], folder)
     require(snapshot() == s and git("rev-parse", base) == tip, "Retest changed QA base")
+    current = await j.group(keys)
+    require(
+        all(status(row) == j.s["qa"] and set(children(row)) <= set(keys) for row in current),
+        "QA group changed during verification",
+    )
     sha = tip
     if s["tree"] != git("rev-parse", "HEAD^{tree}"):
         require(
@@ -559,8 +568,8 @@ async def verify_group(j, c, state, active, sprint, data, keys, name):
         sha = publish(c, {"snapshot": s, "keys": keys}, False)
         git("update-ref", "refs/heads/" + base, sha, tip)
     require(git("rev-parse", base) == sha, "QA delivery changed")
-    save(pending, {"sha": sha, "keys": keys, "branch": name, "source": "dev"})
-    await j.move(keys, "dev", "done")
+    save(pending, {"sha": sha, "keys": keys, "branch": name, "source": "qa"})
+    await j.move(keys, "qa", "done")
     pending.unlink()
     print(key, "verified and Done on", name, sha)
 

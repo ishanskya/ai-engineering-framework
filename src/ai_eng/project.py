@@ -119,16 +119,39 @@ def init_extra(root, config):
         "check",
         "format",
         "format-check",
+        "explore",
     )
     targets = dict.fromkeys(("init", "auth", "doctor", "codex", *aliases, "status"))
     targets.update({"mcp-setup": "mcp setup", "mcp-list": "mcp list"})
-    make = "AI_ENG ?= uv run ai-eng\n"
-    for name, action in targets.items():
-        make += f".PHONY: ai-{name}\nai-{name}:\n\t@$(AI_ENG) {action or name}\n"
-    for name in (*aliases, "QA"):
-        make += f"ifeq ($(filter {name},$(AI_ENG_SKIP)),)\n.PHONY: {name}\n{name}: ai-{name.lower()}\nendif\n"
+    commands = {
+        name: f".PHONY: ai-{name}\nai-{name}:\n\t@$(AI_ENG) {action or name}\n"
+        for name, action in targets.items()
+    }
+    shortcuts = {
+        name: f"ifeq ($(filter {name},$(AI_ENG_SKIP)),)\n.PHONY: {name}\n{name}: ai-{name.lower()}\nendif\n"
+        for name in (*aliases, "QA")
+    }
+    make = "AI_ENG ?= uv run ai-eng\n" + "".join(commands.values()) + "".join(shortcuts.values())
     integrate_makefile(root, targets)
-    write_new(d / "ai.mk", make)
+    generated = d / "ai.mk"
+    if not generated.exists():
+        write_new(generated, make)
+        return
+    previous = generated.read_text()
+    if "ai-qa:" in previous and "ai-explore:" not in previous:
+        source = next(
+            root / n for n in ("GNUmakefile", "makefile", "Makefile") if (root / n).exists()
+        )
+        combined = previous + "\n" + source.read_text()
+        if not re.search(r"^ai-explore\s*:", combined, re.MULTILINE):
+            addition = (
+                "AI_ENG ?= uv run ai-eng\n" + commands["explore"]
+                if "AI_ENG" not in previous
+                else commands["explore"]
+            )
+            if not re.search(r"^explore\s*:", combined, re.MULTILINE):
+                addition += shortcuts["explore"]
+            generated.write_text(previous.rstrip() + "\n" + addition)
 
 
 def integrate_makefile(root, targets):

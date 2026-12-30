@@ -37,7 +37,7 @@ def smoke(package):
                 raise RuntimeError(f"Unexpected integration runner for {dependency}")
             run("git", "check-ignore", "-q", ".ai-engineering/runtime/codex/auth.json")
             run("make", "ai-status")
-            run("make", "-n", "start", "develop", "review", "approve", "QA", "security")
+            run("make", "-n", "start", "develop", "review", "approve", "QA", "explore", "security")
             print(f"{dependency}: installed, initialized twice, selected {expected}")
 
 

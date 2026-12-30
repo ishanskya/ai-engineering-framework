@@ -87,6 +87,10 @@ async def execute(action, c, state):
         if action == "doctor":
             sprint, rows = await j.active()
             print("Active sprint", sprint, "visible issues", len(rows))
+        elif action == "explore":
+            from .explore import run
+
+            await run(j, c, Path.cwd(), workflow.git("rev-parse", "HEAD"))
         elif action == "qa":
             await workflow.qa(j, c, state)
         elif action == "security":
@@ -117,6 +121,7 @@ def main():
         "check",
         "format",
         "format-check",
+        "explore",
     ):
         sub.add_parser(name)
     a = p.parse_args()

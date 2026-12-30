@@ -62,7 +62,7 @@ You can implement the change interactively in Codex Desktop instead of running `
 
 ### QA
 
-Start with no other assigned In Progress work. Choose a unique branch name on each new run. Reuse the original branch for a retry.
+Start with no other assigned In Progress work. This includes exploratory tickets, so finish active exploration before starting a new QA group. Choose a unique branch name on each new run. Reuse the original branch for a retry.
 
 ```sh
 git switch develop
@@ -70,12 +70,16 @@ git switch -c qa/sprint-01-checks
 make QA
 ```
 
-QA picks **one eligible assigned group** from the active sprint's QA column. It moves the group to In Progress, writes or repairs tests and runs the configured checks. Examples include Maestro on an isolated mobile simulator or Selenium for a web application. Use disposable accounts and data.
+QA picks **one eligible assigned group** from the active sprint's QA column. The parent and subtasks remain in QA while tests run. Successful verification moves subtasks first and then the parent directly to Done. Jira must allow QA → Done. If the final transition is interrupted, retry on the same branch to finish the remaining transitions. Examples include Maestro on an isolated mobile simulator or Selenium for a web application. Use disposable accounts and data.
 
 - Passing, allowed test changes can be committed and delivered to local develop automatically. The verified ticket group moves to Done.
 - A failed check or missing evidence stops completion. Confirmed product defects are reported to the active sprint. Inspect the output before retrying.
 - Formatting belongs to development. QA does not require a separate formatting pass.
 - `make qa` and `make QA` invoke the same workflow. To run existing tests without Jira delivery, use your application's test targets.
+
+### Exploratory and device checks
+
+Run [`make explore`](explore.md) independently for six guided or adapter-driven checks covering exploratory behaviour, visual usability, accessibility, compatibility, offline recovery and physical hardware. It records evidence, files linked sprint bugs and closes completed test tickets.
 
 ### Security
 
@@ -132,6 +136,7 @@ make review            # Static review and targeted fixes
 make approve           # Human approval, commit, merge and move to QA
 
 # Separate workflows
+make explore           # Guided or automated device checks
 make QA                # Test and deliver on a fresh qa/ branch
 make security          # Security report and Jira bugs on clean develop
 make ai-check          # Run configured framework checks
