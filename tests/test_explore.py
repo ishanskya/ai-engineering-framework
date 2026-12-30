@@ -83,7 +83,7 @@ class JiraExploreTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.j = AsyncMock()
-        self.j.s = {"dev": "In Progress"}
+        self.j.s = {"qa": "QA", "dev": "In Progress", "done": "Done"}
         rows = [
             {
                 "key": f"APP-{n}",
@@ -96,6 +96,15 @@ class JiraExploreTests(unittest.IsolatedAsyncioTestCase):
             for n, kind in enumerate(["Story", "Test", "Test Case", "Bug", "Task"])
         ]
         rows[-1]["fields"]["labels"] = ["exploratory-test"]
+        self.j.key = lambda key: key
+        rows[1]["fields"]["issuelinks"] = [
+            {"type": {"name": "Blocks"}, "inwardIssue": {"key": "APP-9"}}
+        ]
+        self.story = {
+            "key": "APP-9",
+            "fields": {"issuetype": {"name": "Story"}, "status": {"name": "QA"}},
+        }
+        self.j.search.return_value = [self.story]
         self.j.active.return_value = (2, rows)
         self.j.assigned.return_value = rows[:2] + rows[3:4]
         self.assertTrue(explore.is_test(rows[-1], {}))
@@ -108,6 +117,63 @@ class JiraExploreTests(unittest.IsolatedAsyncioTestCase):
     async def execute(self):
         with patch.object(explore, "collect", return_value=self.data):
             await explore.run(self.j, self.config, self.root, "abc")
+
+    async def test_test_in_qa_is_ignored(self):
+        self.j.active.return_value[1][1]["fields"]["status"]["name"] = "QA"
+        with patch.object(explore, "collect") as collect:
+            await explore.run(self.j, self.config, self.root, "abc")
+            collect.assert_not_called()
+        self.j.assigned.assert_awaited_once_with("dev")
+        self.j.move.assert_not_called()
+
+    async def test_no_link_or_wrong_direction(self):
+        for links in ([], [{"type": {"name": "Blocks"}, "outwardIssue": {"key": "APP-9"}}]):
+            self.j.active.return_value[1][1]["fields"]["issuelinks"] = links
+            with (
+                patch.object(explore, "collect") as collect,
+                self.assertRaisesRegex(RuntimeError, "APP-1"),
+            ):
+                await explore.run(self.j, self.config, self.root, "abc")
+            collect.assert_not_called()
+        self.j.move.assert_not_called()
+
+    async def test_all_dependencies_required(self):
+        self.j.active.return_value[1][1]["fields"]["issuelinks"].append(
+            {"type": {"name": "Blocks"}, "inwardIssue": {"key": "APP-8"}}
+        )
+        self.j.search.return_value = [
+            self.story,
+            {
+                "key": "APP-8",
+                "fields": {"issuetype": {"name": "Bug"}, "status": {"name": "In Progress"}},
+            },
+        ]
+        with (
+            patch.object(explore, "collect") as collect,
+            self.assertRaisesRegex(RuntimeError, "APP-1"),
+        ):
+            await explore.run(self.j, self.config, self.root, "abc")
+        collect.assert_not_called()
+        self.j.move.assert_not_called()
+
+    async def test_dependency_reopened(self):
+        self.j.search.side_effect = [
+            [self.story],
+            [
+                {
+                    "key": "APP-9",
+                    "fields": {"issuetype": {"name": "Story"}, "status": {"name": "To Do"}},
+                }
+            ],
+        ]
+        with self.assertRaisesRegex(RuntimeError, "Wait for QA"):
+            await self.execute()
+        self.j.move.assert_not_called()
+
+    async def test_done_dependency(self):
+        self.story["fields"]["status"]["name"] = "Done"
+        await self.execute()
+        self.j.move.assert_awaited_once_with(["APP-1"], "dev", "done")
 
     async def test_only_assigned_test_done(self):
         await self.execute()

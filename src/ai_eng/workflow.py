@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from . import project, testing
+from .explore import is_test
 from .jira import children, pick, require, status
 
 
@@ -59,7 +60,9 @@ ROLES = {
 Do not consult other instruction files. Inspect only relevant files.
 The coordinator already selected the current user's sole active-sprint In Progress Story
 or Bug via Jira MCP. Read the supplied description, criteria, links and every subtask.
-Stop with BLOCKED before editing for unresolved dependencies, ambiguity or necessary decisions.
+The coordinator checked Jira blockers. A dependency in QA is delivered. Do not wait for testing,
+exploration or test sign-off. Verify required interfaces in code. Stop with BLOCKED before
+editing for genuinely missing dependencies, ambiguity or necessary decisions.
 Give a short plan naming affected modules before edits. Provide brief progress updates.
 Implement only that group. Follow existing architecture, UI conventions and coding standards.
 Reuse modules, keep changes minimal and readable, handle edge cases. Avoid unrelated refactors
@@ -269,7 +272,7 @@ async def start(j, c, state):
     sprint, rows = await j.active()
     active = {r["key"]: r for r in rows}
     key = branch_ticket(state)
-    mine = {r["key"] for r in await j.assigned("dev")}
+    mine = {r["key"] for r in await j.assigned("dev") if not is_test(r, c)}
     if pending.exists():
         data = json.loads(pending.read_text())
         require(
@@ -342,7 +345,7 @@ async def start(j, c, state):
 async def validate_development(j, active, keys):
     require(clean(), "Development requires a clean working tree")
     _, sprint = await j.active()
-    members = {row["key"] for row in sprint}
+    members = {row["key"]: row for row in sprint}
     candidates = [
         key
         for key, row in active.items()
@@ -352,13 +355,23 @@ async def validate_development(j, active, keys):
         candidates == keys[:1],
         "Expected one assigned In Progress Story or Bug matching this branch",
     )
-    require(set(keys) <= members, "Story or subtask outside active sprint")
+    require(set(keys) <= members.keys(), "Story or subtask outside active sprint")
     for key in keys:
         for link in active[key]["fields"].get("issuelinks", []):
             if link["type"]["inward"].lower() == "is blocked by" and "inwardIssue" in link:
                 blocker = link["inwardIssue"]
-                category = blocker.get("fields", {}).get("status", {}).get("statusCategory", {})
-                require(category.get("key") == "done", f"{key} blocked by {blocker['key']}")
+                current = members.get(blocker["key"], blocker)
+                fields = current.get("fields", {})
+                if "issuetype" in fields and is_test(current, j.c):
+                    continue
+                linked = blocker.get("fields", {}).get("status") or {}
+                stage = fields.get("status") or linked
+                category = stage.get("statusCategory") or {}
+                require(
+                    stage.get("name") in (j.s["qa"], j.s.get("done", "Done"))
+                    or category.get("key") == "done",
+                    f"{key} blocked by {blocker['key']} (dependency has not reached QA)",
+                )
 
 
 async def work(j, c, state, action):
@@ -497,12 +510,7 @@ async def qa(j, c, state):
     )
     sprint, rows = await j.active()
     active = {r["key"]: r for r in rows}
-    mine = {r["key"] for r in await j.assigned("dev")}
-    if mine and not data:
-        print("Already In Progress:", *sorted(mine), "No QA pickup.")
-        return
     if data:
-        require(mine <= set(data["keys"]), "Other work already In Progress")
         keys = data["keys"]
     else:
         keys = pick(rows, {r["key"] for r in await j.assigned("qa")}, j.s["qa"])

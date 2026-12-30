@@ -20,6 +20,16 @@ Designed for **React or React Native frontends with Python backends**. Other sta
 
 No Git hosting provider is required. The CLI never pushes changes or creates a pull request. Branch creation stays with the developer or tester.
 
+## Independent development and testing
+
+A linked prerequisite in the configured QA status or Done is ready for development.
+Unfinished feature blockers and missing interfaces still stop development. Exploratory
+test assignments do not reserve the developer's slot. QA selects stories and bugs in QA,
+while exploration selects dedicated In Progress test tickets linked to delivered stories or bugs. Neither waits for unrelated work.
+[See the sprint planning example](docs/workflow.md#exploratory-and-device-checks).
+To run these workflows concurrently, use separate Git worktrees. Integrate changes against
+the current base branch and refresh stale work before delivery.
+
 ## Which test command should I run?
 
 | | `make qa` (also `make QA`) | [`make explore`](docs/explore.md) |
@@ -34,7 +44,7 @@ No Git hosting provider is required. The CLI never pushes changes or creates a p
 
 ### Run an exploratory test
 
-1. In the active Jira sprint, assign yourself a Test or Test Case, or a standalone task labelled `exploratory-test`. Move it to **In Progress**. Describe the journey, expected result and any allowed gaps.
+1. In the active Jira sprint, assign yourself a Test or Test Case, or a standalone task labelled `exploratory-test`. Link the test using **is blocked by** to each development Story or Bug. When all reach QA or Done, move the test to **In Progress**. Describe the journey, expected result and any allowed gaps.
 2. Prepare an isolated build with disposable data. Configure [device evidence and required checks](docs/explore.md#simulator-only-scope) before starting. The project supplies the simulator runner. Screenshots from that runner are sent to Codex.
 3. From the initialized application root, run the following command.
 
@@ -61,8 +71,8 @@ make build
 ```sh
 cd ../my-application
 mkdir -p tools/wheels
-cp ../ai-engineering-framework/dist/ai_engineering_framework-0.4.10-py3-none-any.whl tools/wheels/
-uv add --dev ./tools/wheels/ai_engineering_framework-0.4.10-py3-none-any.whl
+cp ../ai-engineering-framework/dist/ai_engineering_framework-0.4.12-py3-none-any.whl tools/wheels/
+uv add --dev ./tools/wheels/ai_engineering_framework-0.4.12-py3-none-any.whl
 uv run ai-eng init
 ```
 

@@ -63,6 +63,31 @@ class Local(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "clean working tree"):
             await w.validate_development(self.j, active, keys)
 
+    async def test_dependency_status(self):
+        story = issue(1)
+        self.j.s["qa"] = "Testing"
+        self.j.active = AsyncMock(return_value=(1, [story]))
+        for stage in ("Testing", "Done", "To Do", "In Progress"):
+            linked = issue(4, stage)
+            story["fields"]["issuelinks"] = [
+                {"type": {"inward": "is blocked by"}, "inwardIssue": linked}
+            ]
+            if stage in ("Testing", "Done"):
+                await w.validate_development(self.j, {"APP-1": story}, ["APP-1"])
+            else:
+                with self.assertRaisesRegex(RuntimeError, "blocked by"):
+                    await w.validate_development(self.j, {"APP-1": story}, ["APP-1"])
+
+    async def test_exploration_does_not_block_start(self):
+        w.git("switch", "-c", "feature/APP-1")
+        test = issue(3)
+        test["fields"].update(issuetype={"name": "Task"}, labels=["exploratory-test"])
+        todo = issue(1, "To Do")
+        self.j.active = AsyncMock(return_value=(1, [test, todo]))
+        self.j.assigned.side_effect = [[test], [todo]]
+        await w.start(self.j, self.c, self.state)
+        self.j.move.assert_awaited_once_with(["APP-1"], "todo", "dev")
+
     def test_rank(self):
         rows = [issue(1, "To Do", [3]), issue(2, "To Do")]
         self.assertEqual(pick(rows, {"APP-1", "APP-2"}, "To Do"), ["APP-2"])
@@ -114,7 +139,7 @@ class Local(unittest.IsolatedAsyncioTestCase):
         w.git("switch", "-c", "qa/manual")
         rows = [issue(1, "QA", [2]), issue(2, "QA"), issue(3, "QA")]
         self.j.active = AsyncMock(return_value=(3, rows))
-        self.j.assigned.side_effect = [[], rows, rows]
+        self.j.assigned.side_effect = [rows, rows]
         self.j.group = AsyncMock(return_value=rows[:2])
 
         def agent(role, c, rows, cwd):
@@ -192,7 +217,7 @@ class Local(unittest.IsolatedAsyncioTestCase):
         w.git("switch", "-c", "qa/manual")
         rows = [issue(1, "QA", [2]), issue(2, "QA"), issue(3, "QA")]
         self.j.active = AsyncMock(return_value=(3, rows))
-        self.j.assigned.side_effect = [[], rows, rows]
+        self.j.assigned.side_effect = [rows, rows]
         before = w.git("rev-parse", "HEAD")
         with (
             patch.object(w, "agent", return_value=self.result),
@@ -211,6 +236,16 @@ class Local(unittest.IsolatedAsyncioTestCase):
         await w.start(self.j, self.c, self.state)
         self.j.move.assert_not_called()
         self.assertEqual(w.branch(), "feature/APP-1")
+
+    async def test_qa_ignores_development(self):
+        w.git("switch", "-c", "qa/parallel")
+        rows = [issue(2, "QA")]
+        self.j.active = AsyncMock(return_value=(3, [issue(1), *rows]))
+        self.j.assigned.side_effect = lambda stage: rows if stage == "qa" else [issue(1)]
+        with patch.object(w, "verify_group") as verify:
+            await w.qa(self.j, self.c, self.state)
+            verify.assert_awaited_once()
+            self.j.assigned.assert_awaited_once_with("qa")
 
     async def test_busy_tester(self):
         w.git("switch", "-c", "qa/manual")

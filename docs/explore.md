@@ -1,8 +1,15 @@
 # Exploratory and device checks
 
 Use a dedicated Jira Test or Test Case, or a leaf Task labelled `exploratory-test`.
-Assign it to yourself, add it to the active sprint and move it to In Progress.
-The command processes all matching assigned In Progress tickets in rank order.
+During sprint planning the product owner or agile lead creates the ticket in To Do.
+Link it to each required development Story or Bug using **is blocked by**. For example,
+APP-42 (Story) blocks APP-80 (Test). A mention in the description or a Relates link is insufficient.
+
+When all prerequisites reach QA or Done, the tester takes the test ticket and moves it to
+In Progress. Run on a build containing the changes. The command processes assigned In Progress
+test tickets in active-sprint rank order. It checks linked work before testing and again
+before Jira updates. Missing links or unfinished dependencies leave the test open.
+Only the test moves to Done. The framework does not prevent manual Jira transitions.
 Stories, epics, bugs and parents with children are excluded. Do not label normal
 development subtasks. Override test type names with top-level `explore_types` if needed.
 Use `{ticket}` in an adapter argument to select the corresponding test journey.

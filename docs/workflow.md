@@ -62,7 +62,7 @@ You can implement the change interactively in Codex Desktop instead of running `
 
 ### QA
 
-Start with no other assigned In Progress work. This includes exploratory tickets, so finish active exploration before starting a new QA group. Choose a unique branch name on each new run. Reuse the original branch for a retry.
+Development, QA and exploration can proceed independently. Use separate Git worktrees for simultaneous commands, with dependencies and local tools configured in each. One workflow at a time can use a checkout. Each workflow retains its own retry state. If develop advances during verification, refresh the tester branch and verify again before delivery. Choose a unique branch name on each new run. Reuse the original branch for a retry.
 
 ```sh
 git switch develop
@@ -78,6 +78,20 @@ QA picks **one eligible assigned group** from the active sprint's QA column. The
 - `make qa` and `make QA` invoke the same workflow. To run existing tests without Jira delivery, use your application's test targets.
 
 ### Exploratory and device checks
+
+During planning, the product owner or agile lead adds a separate test ticket in To Do.
+The tester takes ownership once every development dependency has reached QA or Done.
+
+| Example | Jira state | Who can proceed |
+| --- | --- | --- |
+| APP-42 implements a feature | In Progress | The developer can continue. APP-80 waits. |
+| APP-42 blocks APP-80 and the feature is delivered | QA | QA can verify APP-42. The tester can move APP-80 to In Progress. The developer can start dependent work. |
+| APP-80 is the exploratory test | In Progress | Its assignee runs `make explore`. Ordinary QA still selects APP-42 independently. |
+| APP-80 has complete evidence and all confirmed bugs are filed | Done | APP-42 keeps its own status. |
+
+Set the link from APP-80 using **is blocked by APP-42**. Keep both issues in the same project.
+The command verifies Jira status, so the tester must still select a build containing the change.
+If a prerequisite reopens, resolve it and rerun exploration.
 
 Run [`make explore`](explore.md) independently for up to six agent or adapter-driven checks covering exploratory behaviour, visual usability, accessibility, compatibility, offline recovery and physical hardware. It records evidence, files linked sprint bugs and closes completed test tickets.
 
@@ -115,7 +129,7 @@ lowercase `make qa` select the same framework workflow unless overridden.
 
 ## Copyable command list
 
-Copy this block into your notes. **Run one command at a time.** Some commands change Jira, edit files or commit and merge changes. The names below are available after initialization. The framework also exposes an ai- prefixed version of each short command.
+Copy this block into your notes. **Run one command at a time per checkout.** Some commands change Jira, edit files or commit and merge changes. The names below are available after initialization. The framework also exposes an ai- prefixed version of each short command.
 
 ```sh
 # Setup and diagnostics

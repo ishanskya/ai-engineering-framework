@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
 
@@ -66,13 +67,27 @@ def init(root, profile, interactive=None):
     project.init_extra(root, config)
 
 
+@contextmanager
+def workflow_lock(action, state, checkout):
+    # Protect the working tree and shared retry state independently.
+    lane = action if action in ("qa", "explore", "security", "doctor") else "development"
+    with (
+        (checkout / "ai-eng-checkout.lock").open("a") as local,
+        (state / f"{lane}.lock").open("a") as shared,
+    ):
+        try:
+            for handle in (local, shared):
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError(
+                "This checkout or workflow is busy. Use a separate worktree for parallel workflows."
+            ) from None
+        yield
+
+
 async def execute(action, c, state):
-    if (state / "delivery.json").exists():
-        require(action in ("approve", "doctor"), "Finish pending delivery first")
-    if (state / "qa.json").exists():
-        require(action in ("qa", "doctor"), "Finish pending QA first")
-    if action == "qa" and (state / "start.json").exists():
-        raise RuntimeError("Resume make start first")
+    if action in ("start", "develop", "review") and (state / "delivery.json").exists():
+        raise RuntimeError("Finish pending delivery first")
     if action in ("start", "qa"):
         workflow.check_branch(c, action)
     if action == "security":
@@ -241,19 +256,19 @@ def run_command(a):
     if a.cmd == "status":
         print(workflow.git("status", "-sb"), sorted(f.name for f in state.glob("*.json")))
         return
-    with (state / "lock").open("w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    checkout = Path(workflow.git("rev-parse", "--absolute-git-dir"))
+    try:
+        with workflow_lock(a.cmd, state, checkout):
             asyncio.run(execute(a.cmd, c, state.resolve()))
-        except ExceptionGroup as exc:
-            error = exc
-            while isinstance(error, ExceptionGroup) and len(error.exceptions) == 1:
-                error = error.exceptions[0]
-            if isinstance(error, RuntimeError):
-                sys.exit(str(error))
-            raise
-        except (RuntimeError, BlockingIOError) as exc:
-            sys.exit(str(exc))
+    except ExceptionGroup as exc:
+        error = exc
+        while isinstance(error, ExceptionGroup) and len(error.exceptions) == 1:
+            error = error.exceptions[0]
+        if isinstance(error, RuntimeError):
+            sys.exit(str(error))
+        raise
+    except (RuntimeError, BlockingIOError) as exc:
+        sys.exit(str(exc))
 
 
 if __name__ == "__main__":

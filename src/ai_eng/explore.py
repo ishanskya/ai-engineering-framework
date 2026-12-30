@@ -148,11 +148,37 @@ def collect(config, root: Path, key, scope=None):
 def is_test(row, config):
     fields = row["fields"]
     kind = fields["issuetype"]["name"]
-    if children(row) or kind in ("Story", "Bug", "Epic"):
+    if fields["issuetype"].get("subtask") or children(row) or kind in ("Story", "Bug", "Epic"):
         return False
     return kind in config.get("explore_types", ["Test", "Test Case"]) or (
         "exploratory-test" in (fields.get("labels") or [])
     )
+
+
+async def prerequisites(j, row):
+    """Resolve real Jira blockers independently of sprint and tester assignment."""
+    keys = sorted(
+        {
+            j.key(link["inwardIssue"]["key"])
+            for link in row["fields"].get("issuelinks") or []
+            if "inwardIssue" in link and link["type"].get("name", "").casefold() == "blocks"
+        }
+    )
+    require(keys, f"{row['key']} needs an 'is blocked by' link to a Story or Bug")
+    linked = await j.search("key in (" + ",".join(keys) + ")")
+    require(sorted(r["key"] for r in linked) == keys, "Cannot verify all linked prerequisites")
+    for item in linked:
+        fields = item["fields"]
+        require(
+            fields["issuetype"]["name"] in ("Story", "Bug"), f"{item['key']} must be a Story or Bug"
+        )
+        stage = fields["status"]
+        require(
+            stage["name"] in (j.s["qa"], j.s["done"])
+            or stage.get("statusCategory", {}).get("key") == "done",
+            f"{item['key']} is {stage['name']}. Wait for QA or Done.",
+        )
+    return keys
 
 
 async def run(j, config, root, revision):
@@ -174,12 +200,19 @@ async def run(j, config, root, revision):
     for row in selected:
         key = row["key"]
         fields = row["fields"]
+        try:
+            dependencies = await prerequisites(j, row)
+        except RuntimeError as exc:
+            print(f"{key} BLOCKED: {exc}")
+            issues.append(key)
+            continue
         print(key, fields["summary"], fields.get("description", ""), sep="\n")
         for field in config.get("acceptance_fields", []):
             print(field, fields.get(field, ""))
         scope = {
             "key": key,
             "revision": revision,
+            "development_issues": dependencies,
             **{
                 f: fields.get(f)
                 for f in ["summary", "description", *config.get("acceptance_fields", [])]
@@ -187,7 +220,13 @@ async def run(j, config, root, revision):
         }
         areas = await asyncio.to_thread(collect, config, root, key, scope)
         path = directory / datetime.now(UTC).strftime(f"explore-{key}-%Y%m%dT%H%M%S%fZ.json")
-        report = {"ticket": key, "revision": revision, "areas": areas, "done": False}
+        report = {
+            "ticket": key,
+            "development_issues": dependencies,
+            "revision": revision,
+            "areas": areas,
+            "done": False,
+        }
         path.write_text(json.dumps(report, indent=2) + "\n")
         try:
             current_sprint, current = await j.active()
@@ -199,6 +238,10 @@ async def run(j, config, root, revision):
                 and status(live) == j.s["dev"]
                 and key in {r["key"] for r in await j.assigned("dev")},
                 "Ticket or sprint changed. Inspect the local report.",
+            )
+            require(
+                await prerequisites(j, live) == dependencies,
+                "Development links changed during testing",
             )
             for area, result in areas.items():
                 if result["status"] == "FAIL":
