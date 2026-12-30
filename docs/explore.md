@@ -12,11 +12,11 @@ already uses that name, run `make ai-explore`. After upgrading, rerun `uv run ai
 to add the new targets to an older generated Make include. Finish any old pending
 QA work before upgrading. Older versions can leave tickets In Progress.
 
-Use a disposable account and an isolated test build. Choose a journey, such as
-saving a draft and reopening it. For each area the terminal asks for a verdict,
-target names and observations. Record the expected and observed result and a
-sanitized evidence reference. Press Enter to mark a check blocked. Do not include
-customer data, passwords or hardware serial numbers.
+Codex runs one temporary probe session per ticket for areas without adapters, except physical hardware.
+It receives the ticket requirements and project path. Use isolated builds and disposable accounts.
+The command never asks you to type a verdict. It checks for a matching command marker and output
+for each agent verdict. This checks execution, but cannot independently establish that a probe
+covered every requirement. Inspect the report before relying on the results.
 
 | Area | Suggested exercise |
 | --- | --- |
@@ -27,23 +27,64 @@ customer data, passwords or hardware serial numbers.
 | offline | Simulate interruption in a test app or isolated proxy. Retry and check persistence. |
 | physical | Use a real authorized phone or tablet. Test touch, permissions and resume. |
 
-## Example session
+## Running the checks
 
-Start the application separately on the devices you plan to test. From the application root run `make explore`. The command shows the Jira ticket and then prompts for each unconfigured area. For example, after trying to save an offline draft:
+Run `make explore` with the project environment ready. To run the existing integration
+commands before the agent, set `explore_use_qa_checks = true` at the top of
+`.ai-engineering/config.toml` before any tables. Only enable this for trusted, isolated
+`qa_checks` commands. A baseline error blocks that ticket. A successful baseline
+alone cannot pass any area. For example, a restart test does not verify screen reader focus.
 
-```text
-PASS, FAIL or Enter to mark blocked: FAIL
-Device/OS or browser versions (comma separated): iPhone 15 iOS 18
-Journey, expected result, observation and evidence reference: Saved a draft offline and retried once. Expected one record. Found two. See run 42.
+The agent has 15 minutes to execute probes. Missing simulator controls, unavailable
+assistive technology and untested recovery paths stay blocked. Supply a physical
+adapter for authorized hardware. **A confirmed failure can create a real Jira bug.**
+
+## Simulator-only scope
+
+For projects without physical hardware or screen-reader requirements, set these top-level options
+before any tables and align the Jira acceptance criteria.
+
+```toml
+explore_physical = false
+explore_screen_reader = false
 ```
 
-Use your actual results. **FAIL can create a real Jira bug.** Press Enter if you cannot run a check. A simulator does not count as a physical device. For compatibility, enter two or more distinct targets separated by commas.
+Both default to true. Disabling physical checks leaves five required areas. Screen-reader
+exclusion retains accessible labels, focus order, keyboard navigation, contrast and errors.
+Omitted checks do not count as passes.
+
+## Simulator evidence
+
+Enable a trusted project runner at the top of the project configuration, before any tables.
+
+```toml
+explore_devices = [".venv/bin/python", "scripts/explore_mobile.py", "{output}"]
+```
+
+The project supplies the script and the application-specific selectors. The framework creates
+a private, empty directory per run under `.ai-engineering/reports/` and substitutes its path
+for `{output}`. The optional `{ticket}` argument selects a journey. The runner has 20 minutes.
+For each disposable simulator create a subdirectory with PNG screenshots and a
+`result.json` file like this one.
+
+```json
+{"device":"small phone","runtime":"iOS 26","observed":"After disconnect and retry the same record reopened once."}
+```
+
+Use only synthetic data. **The selected screenshots and observations are sent to Codex**.
+Never capture sign-in screens, secrets or personal data. Ignore reports in Git.
+Capture the keyboard, error state and rotated view. Run the same steps on a second
+device with different text settings. Interrupt a request at the disposable test server
+and check persisted records after retry. The runner must exit nonzero on incomplete
+execution. Missing device evidence blocks visual, compatibility and offline results.
+Codex can analyse these images, but they cannot establish screen reader behaviour.
+A real device requires a separate authorized physical adapter.
 
 ## Reading the result
 
 | Observation | Jira result | Command result |
 | --- | --- | --- |
-| All six areas pass | Test moves to Done | Success |
+| All required areas pass | Test moves to Done | Success |
 | Confirmed failure, all checks completed and bugs filed | Test moves to Done. Bugs remain open in the sprint. | Nonzero so failures remain visible |
 | Missing device, missing evidence or runner error | Test stays In Progress. Confirmed failures can still be filed. | Nonzero |
 | No eligible tickets | No changes | Informational message, no tests executed |
@@ -70,12 +111,23 @@ failed assertion. A nonzero exit indicates a runner problem. Example adapter out
 
 Use PASS or FAIL. Physical checks also require `"physical": true`. The adapter or tester
 must verify the actual hardware. The CLI cannot infer that from a target name.
-Unconfigured checks use terminal prompts or become BLOCKED without an interactive terminal.
+When hardware testing is required, a missing physical adapter leaves it BLOCKED.
 A missing verdict, evidence or required device also blocks a pass.
 
-Reports are saved under `.ai-engineering/reports/explore-<ticket>-*.json`. The command returns
-nonzero for any failure or blockage. Confirmed FAIL results create or reuse linked bugs in the active sprint. The command
-prints Jira links and moves the test to Done when all six areas have evidence and
-filing succeeds. A failed check still returns a nonzero exit even after completion.
-BLOCKED results and unconfirmed filing leave the test open. No Git delivery occurs.
-Run only trusted adapters. The tool does not alter host network settings or provision devices.
+Reports are saved under `.ai-engineering/reports/explore-<ticket>-*.json`. Add that directory
+to your application's Git ignore rules. Inspect `areas` for the target, verdict and evidence.
+For a blocked area, read `reason` and any `partial_evidence` before retrying. The command does
+not commit or merge. Run only trusted adapters on isolated test systems.
+
+## Example ticket
+
+**Recover a draft after an interrupted save**
+
+Use two simulator models and a disposable account. Cancel an edit, interrupt the next
+save after the server commits, then reconnect and retry. Relaunch and confirm exactly
+one draft exists. Check the error label, keyboard navigation, enlarged text and rotated
+layout. Capture the expected and observed outcome for each target.
+
+If the retry creates two drafts, record a reproducible failure and verify the linked
+bug in the sprint. If the second simulator cannot boot, compatibility stays blocked.
+Fix the environment and rerun `make explore` while the test remains In Progress.

@@ -3,10 +3,11 @@
 import asyncio
 import json
 import subprocess
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .devices import capture
+from .explore_agent import probe
 from .jira import children, require, status
 
 CHARTERS = {
@@ -17,27 +18,6 @@ CHARTERS = {
     "offline": "Interrupt a test request in an isolated environment. Recover connectivity and retry. Check feedback, data integrity and duplicates.",
     "physical": "Use an authorized physical device. Verify touch, permissions, backgrounding, resume and relaunch on the installed build.",
 }
-
-
-def manual(area):
-    if not sys.stdin.isatty():
-        return {}
-    print("Use disposable accounts. Omit secrets and personal data.")
-    try:
-        verdict = input("PASS, FAIL or Enter to mark blocked: ").strip().upper()
-        if verdict not in ("PASS", "FAIL"):
-            return {}
-        targets = input("Device/OS or browser versions (comma separated): ")
-        evidence = input("Journey, expected result, observation and evidence reference: ")
-        physical = area == "physical" and input("Real hardware used? [y/N] ").lower() == "y"
-        return {
-            "status": verdict,
-            "targets": targets.split(","),
-            "evidence": evidence,
-            "physical": physical,
-        }
-    except EOFError:
-        return {}
 
 
 def automated(command, root):
@@ -89,10 +69,54 @@ def assess(area, data):
     }
 
 
-def collect(config, root: Path, key):
+def collect(config, root: Path, key, scope=None):
+    charters = CHARTERS.copy()
+    if config.get("explore_physical", True) is False:
+        del charters["physical"]
+    if config.get("explore_screen_reader", True) is False:
+        charters["accessibility"] = (
+            "Check accessible labels, focus order, keyboard navigation, contrast and error semantics. "
+            "Screen reader operation and spoken announcements are outside scope."
+        )
+    baseline = []
+    if config.get("explore_use_qa_checks") is True:
+        for command in config.get("qa_checks", []):
+            print("Running configured integration baseline", flush=True)
+            try:
+                run = subprocess.run(
+                    [arg.replace("{ticket}", key) for arg in command],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    timeout=900,
+                    check=True,
+                )
+                baseline.append({"passed": True})
+                for line in run.stdout.splitlines():
+                    if line.startswith('{"ticket":'):
+                        receipt = json.loads(line)
+                        if receipt.get("ticket") == key:
+                            baseline.append(
+                                {k: receipt.get(k) for k in ("suite", "executed", "failed")}
+                            )
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                return {
+                    area: {
+                        "status": "BLOCKED",
+                        "reason": f"Integration baseline failed ({type(exc).__name__})",
+                    }
+                    for area in charters
+                }
+    if "explore_devices" in config:
+        try:
+            baseline.extend(capture(root, config["explore_devices"], key))
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            baseline.append({"device_error": type(exc).__name__})
     commands = config.get("explore", {})
+    pending = {k: v for k, v in charters.items() if k not in commands and k != "physical"}
+    results = probe(root, scope or {"key": key}, pending, baseline)
     report = {}
-    for area, charter in CHARTERS.items():
+    for area, charter in charters.items():
         print(f"\n{area.upper()} — {charter}", flush=True)
         automatic = area in commands
         if automatic:
@@ -101,9 +125,22 @@ def collect(config, root: Path, key):
                 command = [arg.replace("{ticket}", key) for arg in command]
             data = automated(command, root)
         else:
-            data = manual(area)
+            data = results.get(area, {"reason": "Authorized physical device runner required"})
+        if (
+            not automatic
+            and area in ("visual", "compatibility", "offline")
+            and any("device_error" in b for b in baseline)
+        ):
+            data = {"reason": "Device run failed. Inspect the runner before retrying."}
         result = assess(area, data)
-        result["mode"] = "runner" if automatic else "manual"
+        if result["status"] == "BLOCKED" and isinstance(data, dict) and data.get("evidence"):
+            result["partial_evidence"] = data["evidence"]
+        if area == "physical" and not automatic:
+            result["mode"] = "unconfigured"
+        else:
+            result["mode"] = "runner" if automatic else "agent"
+        if baseline:
+            result["baseline"] = baseline
         report[area] = result
     return report
 
@@ -140,7 +177,15 @@ async def run(j, config, root, revision):
         print(key, fields["summary"], fields.get("description", ""), sep="\n")
         for field in config.get("acceptance_fields", []):
             print(field, fields.get(field, ""))
-        areas = await asyncio.to_thread(collect, config, root, key)
+        scope = {
+            "key": key,
+            "revision": revision,
+            **{
+                f: fields.get(f)
+                for f in ["summary", "description", *config.get("acceptance_fields", [])]
+            },
+        }
+        areas = await asyncio.to_thread(collect, config, root, key, scope)
         path = directory / datetime.now(UTC).strftime(f"explore-{key}-%Y%m%dT%H%M%S%fZ.json")
         report = {"ticket": key, "revision": revision, "areas": areas, "done": False}
         path.write_text(json.dumps(report, indent=2) + "\n")

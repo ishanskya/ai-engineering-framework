@@ -17,10 +17,47 @@ class ExploreTests(unittest.TestCase):
         self.assertEqual(explore.assess("offline", {**data, "status": "FAIL"})["status"], "FAIL")
 
     def test_noninteractive_no_false_pass(self):
-        with tempfile.TemporaryDirectory() as tmp, patch("sys.stdin.isatty", return_value=False):
+        with tempfile.TemporaryDirectory() as tmp, patch("ai_eng.explore.probe", return_value={}):
             report = {"areas": explore.collect({}, Path(tmp), "APP-1")}
             self.assertEqual(len(report["areas"]), 6)
             self.assertTrue(all(r["status"] == "BLOCKED" for r in report["areas"].values()))
+
+    def test_single_agent_excludes_hardware_and_adapter(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("ai_eng.explore.probe", return_value={}) as agent,
+        ):
+            config = {"explore": {"visual": []}}
+            report = explore.collect(config, Path(tmp), "APP-1")
+            agent.assert_called_once()
+            self.assertEqual(
+                set(agent.call_args.args[2]), set(explore.CHARTERS) - {"visual", "physical"}
+            )
+            self.assertEqual(report["physical"]["status"], "BLOCKED")
+
+    def test_baseline_failure_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("ai_eng.explore.probe") as agent:
+            config = {
+                "explore_use_qa_checks": True,
+                "qa_checks": [[sys.executable, "-c", "exit(1)"]],
+            }
+            report = explore.collect(config, Path(tmp), "APP-1")
+            agent.assert_not_called()
+            self.assertTrue(all(r["status"] == "BLOCKED" for r in report.values()))
+
+    def test_simulator_scope(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("ai_eng.explore.probe", return_value={}) as agent,
+        ):
+            report = explore.collect(
+                {"explore_physical": False, "explore_screen_reader": False}, Path(tmp), "APP-1"
+            )
+            self.assertEqual(len(report), 5)
+            self.assertNotIn("physical", report)
+            self.assertIn("focus order", agent.call_args.args[2]["accessibility"])
+            self.assertIn("outside scope", agent.call_args.args[2]["accessibility"])
+            self.assertIn("physical", explore.CHARTERS)
 
     def test_runner_contract(self):
         with tempfile.TemporaryDirectory() as tmp:

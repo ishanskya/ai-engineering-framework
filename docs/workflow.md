@@ -79,7 +79,7 @@ QA picks **one eligible assigned group** from the active sprint's QA column. The
 
 ### Exploratory and device checks
 
-Run [`make explore`](explore.md) independently for six guided or adapter-driven checks covering exploratory behaviour, visual usability, accessibility, compatibility, offline recovery and physical hardware. It records evidence, files linked sprint bugs and closes completed test tickets.
+Run [`make explore`](explore.md) independently for up to six agent or adapter-driven checks covering exploratory behaviour, visual usability, accessibility, compatibility, offline recovery and physical hardware. It records evidence, files linked sprint bugs and closes completed test tickets.
 
 ### Security
 
@@ -136,7 +136,7 @@ make review            # Static review and targeted fixes
 make approve           # Human approval, commit, merge and move to QA
 
 # Separate workflows
-make explore           # Guided or automated device checks
+make explore           # Run probes for assigned In Progress test tickets
 make QA                # Test and deliver on a fresh qa/ branch
 make security          # Security report and Jira bugs on clean develop
 make ai-check          # Run configured framework checks
