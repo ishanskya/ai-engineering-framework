@@ -1,0 +1,28 @@
+# Generated packages and local caches
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+.pytest_cache/
+.coverage*
+htmlcov/
+.DS_Store
+.idea/
+.vscode/
+# Local authentication and runtime data
+.env
+.env.*
+!.env.example
+.ai-engineering/runtime/
+.ai-engineering/state/
+.ai-engineering/logs/
+.ai-engineering/reports/
+.ai-engineering/credentials.env
+.codex/
+node_modules/
+*.pem
+*.key
+TEST-RESULTS.txt

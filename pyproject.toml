@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "ai-engineering-framework"
+version = "0.4.6"
+description = "Local Codex and Jira workflows for development, human approval and integration testing"
+readme = "README.md"
+keywords = ["codex", "jira", "mcp", "react-native", "developer-tools"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+]
+requires-python = ">=3.11"
+dependencies = ["mcp>=1.12,<2"]
+[project.scripts]
+ai-eng = "ai_eng.cli:main"
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["ai_eng*"]
+
+[tool.ruff]
+line-length = 100
+
+[dependency-groups]
+dev = ["ruff>=0.9"]
