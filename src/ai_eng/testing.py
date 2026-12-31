@@ -40,10 +40,10 @@ def context(c):
         + "\nQA gates are the configured suites below and functional acceptance criteria. "
         "Formatting is the developer's responsibility. Do not run formatters or make check "
         "from ticket instructions. Never block QA or file defects for formatting. "
-        "Run the configured tests and build instead. Report actual test or build failures."
+        "Do not run the configured suites or build. The coordinator executes them once and saves progress."
         + "\nTest and build commands: "
         + json.dumps(c.get("checks", []))
         + "\nRequired QA commands: "
         + json.dumps(c["qa_checks"])
-        + "\nReuse existing test conventions. For Maestro write and execute YAML flows; for Selenium, Playwright, Cypress, Appium or Detox use the selected tool. Exercise the actual running application interactively, capture evidence and report BLOCKED if unavailable. Use only isolated test databases and accounts; never production. Include reproducible steps, expected and actual results for confirmed defects."
+        + "\nReuse existing test conventions. Write Maestro YAML or tests for the selected framework. Return PASS when test preparation is complete. Runtime evidence belongs to the coordinator. Do not run simulators or retry infrastructure. Use only isolated test databases and accounts; never production. Include reproducible steps, expected and actual results for confirmed defects."
     )

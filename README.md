@@ -71,8 +71,8 @@ make build
 ```sh
 cd ../my-application
 mkdir -p tools/wheels
-cp ../ai-engineering-framework/dist/ai_engineering_framework-0.4.12-py3-none-any.whl tools/wheels/
-uv add --dev ./tools/wheels/ai_engineering_framework-0.4.12-py3-none-any.whl
+cp ../ai-engineering-framework/dist/ai_engineering_framework-0.4.13-py3-none-any.whl tools/wheels/
+uv add --dev ./tools/wheels/ai_engineering_framework-0.4.13-py3-none-any.whl
 uv run ai-eng init
 ```
 

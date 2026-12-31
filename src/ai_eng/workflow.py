@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import project, testing
+from . import project, qa_progress, testing
 from .explore import is_test
 from .jira import children, pick, require, status
 
@@ -74,7 +74,7 @@ QA, security, approval or recursive development. Leave changes unstaged. No bran
 Map each acceptance criterion to implementation, report files, unit test results, formatting
 and remaining limitations in the final summary. Do not claim unverified results.""",
     "review": "One static senior code review of application changes against all supplied criteria. Fix confirmed defects in scope in this pass. Do not inspect or edit tests, run tests, build, delegate or restart review. Defer verification-only requirements to QA. Summarize fixes. Fail only for unresolved concrete defects or incomplete scope. For each unresolved finding give ticket, file and line where applicable, impact and suggested fix.",
-    "qa": "Act as a tester. Assess each acceptance criterion and subtask. Write or repair integration and regression tests, including Selenium web journeys or Maestro mobile flows as configured. Repair faulty unit tests. Never weaken assertions, skip cases, change application logic or report infrastructure failures as defects. Reproduce product failures. The coordinator reruns all configured checks before delivery. Report actual evidence and any limits.",
+    "qa": "Act as a tester. Assess each acceptance criterion and subtask. Write or repair integration and regression tests, including Selenium web journeys or Maestro mobile flows as configured. Repair faulty unit tests. Never weaken assertions, skip cases, change application logic or report infrastructure failures as defects. Reproduce product failures. Prepare tests only. The coordinator runs all configured checks after you return. Report actual evidence and any limits.",
     "security": "Read-only defensive review of the entire tracked project including authentication, data isolation, input validation, secrets and dependencies. Report only confirmed vulnerabilities with remediation and redacted evidence. No exploitation or writes.",
 }
 SCHEMA = {
@@ -498,8 +498,8 @@ async def qa(j, c, state):
         if "sha" in data:
             require(git("rev-parse", base) == data["sha"], "Inspect pending QA delivery")
             await j.move(data["keys"], data.get("source", "qa"), "done")
+            qa_progress.finish(state, data)
             pending.unlink()
-            print("Verified pending QA delivery")
             return
     else:
         require(clean(), "Start QA on a clean tester branch")
@@ -546,21 +546,33 @@ async def verify_group(j, c, state, active, sprint, data, keys, name):
         "Resume only when this group is assigned to you and in QA",
     )
     folder = Path.cwd()
-    if c.get("qa_setup"):
-        checks(c["qa_setup"], folder)
-    test_tree(c, tip, snapshot()["tree"])
-    print("QA group:", *keys, flush=True)
-    result = agent("qa", c, [active[k] for k in keys], folder)
-    for defect in result["defects"]:
-        issue, _ = await j.defect(defect, key)
-        print("Jira defect:", issue)
-    passed(result)
+    rows = [active[k] for k in keys]
+    scope = qa_progress.fingerprint(c, rows)
     s = snapshot()
-    require(s["head"] == tip and branch() == name, "Unexpected QA branch change")
-    test_tree(c, tip, s["tree"])
-    print("Verifying final test and integration results", flush=True)
-    checks(c["checks"], folder)
-    checks([[arg.replace("{ticket}", key) for arg in cmd] for cmd in c["qa_checks"]], folder)
+    if data.get("scope") != scope or data.get("snapshot") != s:
+        for field in ("completed", "driver_attempts", "warnings", "prepared", "setup"):
+            data.pop(field, None)
+        data.update(scope=scope, snapshot=s)
+        save(pending, data)
+    if not data.get("setup"):
+        if c.get("qa_setup"):
+            checks(c["qa_setup"], folder)
+        require(snapshot() == s, "QA setup changed tracked files")
+        data["setup"] = True
+        save(pending, data)
+    print("QA group:", *keys, flush=True)
+    if not data.get("prepared"):
+        result = agent("qa", c, rows, folder)
+        for defect in result["defects"]:
+            issue, _ = await j.defect(defect, key)
+            print("Jira defect:", issue)
+        passed(result)
+        s = snapshot()
+        require(s["head"] == tip and branch() == name, "Unexpected QA branch change")
+        test_tree(c, tip, s["tree"])
+        data.update(prepared=True, snapshot=s)
+        save(pending, data)
+    qa_progress.verify(c, key, folder, data, lambda: save(pending, data), checks)
     require(snapshot() == s and git("rev-parse", base) == tip, "Retest changed QA base")
     current = await j.group(keys)
     require(
@@ -576,10 +588,11 @@ async def verify_group(j, c, state, active, sprint, data, keys, name):
         sha = publish(c, {"snapshot": s, "keys": keys}, False)
         git("update-ref", "refs/heads/" + base, sha, tip)
     require(git("rev-parse", base) == sha, "QA delivery changed")
-    save(pending, {"sha": sha, "keys": keys, "branch": name, "source": "qa"})
+    data.update(sha=sha, source="qa")
+    save(pending, data)
     await j.move(keys, "qa", "done")
+    qa_progress.finish(state, data)
     pending.unlink()
-    print(key, "verified and Done on", name, sha)
 
 
 async def security(j, c):

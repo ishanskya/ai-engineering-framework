@@ -77,6 +77,30 @@ QA picks **one eligible assigned group** from the active sprint's QA column. The
 - Formatting belongs to development. QA does not require a separate formatting pass.
 - `make qa` and `make QA` invoke the same workflow. To run existing tests without Jira delivery, use your application's test targets.
 
+### Resume interrupted QA
+
+Run the same command on the original tester branch. After the agent prepares the tests, the
+coordinator saves each successful command. An unchanged retry skips setup, agent preparation
+and completed commands. Changed code, acceptance details or configuration require fresh evidence.
+A failed command is the retry unit. Separate Python, Jest and build commands to avoid repeating
+unrelated suites. A single command that runs a whole suite retries that suite.
+
+For independent Maestro journeys, supply a trusted adapter that runs one file at a time.
+Place these settings before any TOML tables.
+
+\`\`\`toml
+qa_flow_glob = "tests/mobile/*.y*ml"
+qa_checks = [[".venv/bin/python", "scripts/qa_mobile.py", "{ticket}", "--flow", "{flow}"]]
+qa_retry_driver_errors = true
+\`\`\`
+
+Only opt in if the adapter reserves exit 75 exclusively for confirmed transient driver errors.
+The coordinator makes three attempts total per affected flow without invoking Codex again.
+After three driver errors, the flow remains unverified and the report records PASS WITH WARNINGS.
+This permits delivery and Jira completion when all other checks pass. Assertions and other
+failures stop delivery. Review the final terminal summary and the report in the Git common
+directory under \`ai-engineering/qa-<ticket>-report.json\`. Neither contains raw driver logs.
+
 ### Exploratory and device checks
 
 During planning, the product owner or agile lead adds a separate test ticket in To Do.

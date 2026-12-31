@@ -230,6 +230,34 @@ class Local(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((self.state / "qa.json").exists())
         self.assertEqual(w.branch(), "qa/manual")
 
+    async def test_resume_only_failed_step(self):
+        import subprocess
+
+        w.git("switch", "-c", "qa/resume")
+        rows = [issue(1, "QA")]
+        self.j.active = AsyncMock(return_value=(3, rows))
+        self.j.assigned.return_value = rows
+        self.j.group = AsyncMock(return_value=rows)
+        self.c.update(
+            qa_setup=[["setup"]], checks=[["python-tests"], ["jest"]], qa_checks=[["mobile"]]
+        )
+        with (
+            patch.object(w, "agent", return_value=self.result) as agent,
+            patch.object(
+                w,
+                "checks",
+                side_effect=[None, None, None, subprocess.CalledProcessError(1, "mobile"), None],
+            ) as checks,
+        ):
+            with self.assertRaises(subprocess.CalledProcessError):
+                await w.qa(self.j, self.c, self.state)
+            await w.qa(self.j, self.c, self.state)
+            agent.assert_called_once()
+            self.assertEqual(
+                [c.args[0][0][0] for c in checks.call_args_list],
+                ["setup", "python-tests", "jest", "mobile", "mobile"],
+            )
+
     async def test_already_started(self):
         w.git("switch", "-c", "feature/APP-1")
         self.j.active = AsyncMock(return_value=(3, [issue(1)]))
